@@ -46,16 +46,16 @@ extern "C" {
 #define BL_MPC_GRANULARITY_BYTES 0x1000UL
 
 /**
+ * @def BL_MPC_REGION_COUNT_MAX
  * @brief Maximum number of regions accepted by this SoC.
  *
  * Equal to the number of general-purpose MPC00 overrides (overrides
- * 0 .. BL_MPC_REGION_COUNT_MAX - 1). Override BL_MPC_REGION_COUNT_MAX is the
- * access-blocking override: it never holds a region and is always locked disabled.
- * Overrides above it are reserved by the system and are not touched.
+ * 0 .. BL_MPC_REGION_COUNT_MAX - 1).
  *
  * @note MPC_OVERRIDE_MaxCount includes reserved overrides and cannot be used as
  *       the region capacity.
  */
+
 #if defined(CONFIG_SOC_NRF54L05_CPUAPP) || defined(CONFIG_SOC_NRF54L10_CPUAPP) ||                  \
 	defined(CONFIG_SOC_NRF54L15_CPUAPP) || defined(NRF54L05_XXAA) || defined(NRF54L10_XXAA) || \
 	defined(NRF54L15_XXAA)

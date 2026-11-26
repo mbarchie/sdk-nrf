@@ -18,7 +18,7 @@ bool bl_mpc_hw_override_matches(uint8_t index, const struct bl_mpc_region *regio
 
 void bl_mpc_hw_override_write(uint8_t index, const struct bl_mpc_region *region);
 
-void bl_mpc_hw_override_disable(uint8_t index, bool lock);
+void bl_mpc_hw_override_lock_disabled(uint8_t index);
 
 void bl_mpc_hw_data_sync(void);
 

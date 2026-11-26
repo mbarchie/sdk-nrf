@@ -83,12 +83,17 @@ ZTEST(bl_mpc, test_program_and_reject_repeat)
 		zassert_mem_equal(&state->region, &regions[i], sizeof(regions[i]));
 	}
 
-	for (uint8_t i = ARRAY_SIZE(regions); i <= BL_MPC_REGION_COUNT_MAX; i++) {
+	for (uint8_t i = ARRAY_SIZE(regions); i < BL_MPC_REGION_COUNT_MAX; i++) {
 		const struct fake_mpc_override *state = fake_mpc_override_get(i);
 
 		zassert_false(state->enabled);
 		zassert_true(state->locked);
 	}
+
+	const struct fake_mpc_override *blocking = fake_mpc_override_get(BL_MPC_REGION_COUNT_MAX);
+
+	zassert_false(blocking->enabled);
+	zassert_true(blocking->locked);
 
 	uint32_t write_count = fake_mpc_write_count_get();
 	uint32_t disable_count = fake_mpc_disable_count_get();

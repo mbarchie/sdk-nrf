@@ -10,6 +10,8 @@
 
 #include "bl_mpc_hw.h"
 
+#define BL_MPC_BLOCKING_OVERRIDE_INDEX BL_MPC_REGION_COUNT_MAX
+
 static inline bool is_boundary_aligned(uint32_t address)
 {
 	return (address % BL_MPC_GRANULARITY_BYTES) == 0U;
@@ -42,20 +44,36 @@ static int validate_requested_regions(const struct bl_mpc_region *regions, size_
 	return 0;
 }
 
+static bool override_is_configured(uint8_t index)
+{
+	bool enabled;
+	bool locked;
+
+	bl_mpc_hw_override_config_get(index, &enabled, &locked);
+
+	return enabled || locked;
+}
+
+static bool override_is_locked_disabled(uint8_t index)
+{
+	bool enabled;
+	bool locked;
+
+	bl_mpc_hw_override_config_get(index, &enabled, &locked);
+
+	return locked && !enabled;
+}
+
 /** @brief Check whether any software-configurable override is enabled or locked. */
 static bool any_override_configured(void)
 {
-	for (uint8_t i = 0U; i <= BL_MPC_REGION_COUNT_MAX; i++) {
-		bool enabled;
-		bool locked;
-
-		bl_mpc_hw_override_config_get(i, &enabled, &locked);
-		if (enabled || locked) {
+	for (uint8_t i = 0U; i < BL_MPC_REGION_COUNT_MAX; i++) {
+		if (override_is_configured(i)) {
 			return true;
 		}
 	}
 
-	return false;
+	return override_is_configured(BL_MPC_BLOCKING_OVERRIDE_INDEX);
 }
 
 /**
@@ -76,14 +94,14 @@ static int verify_target_state(const struct bl_mpc_region *regions, uint8_t regi
 		}
 	}
 
-	for (uint8_t i = region_count; i <= BL_MPC_REGION_COUNT_MAX; i++) {
-		bool enabled;
-		bool locked;
-
-		bl_mpc_hw_override_config_get(i, &enabled, &locked);
-		if (!locked || enabled) {
+	for (uint8_t i = region_count; i < BL_MPC_REGION_COUNT_MAX; i++) {
+		if (!override_is_locked_disabled(i)) {
 			return -EIO;
 		}
+	}
+
+	if (!override_is_locked_disabled(BL_MPC_BLOCKING_OVERRIDE_INDEX)) {
+		return -EIO;
 	}
 
 	return 0;
@@ -105,13 +123,18 @@ int bl_mpc_protect_and_lock(const struct bl_mpc_region *regions, size_t region_c
 		return -EACCES;
 	}
 
+	/* Program the requested overrides. */
 	for (uint8_t i = 0U; i < requested_count; i++) {
 		bl_mpc_hw_override_write(i, &regions[i]);
 	}
 
-	for (uint8_t i = requested_count; i <= BL_MPC_REGION_COUNT_MAX; i++) {
-		bl_mpc_hw_override_disable(i, true);
+	/* Disable the unassigned overrides. */
+	for (uint8_t i = requested_count; i < BL_MPC_REGION_COUNT_MAX; i++) {
+		bl_mpc_hw_override_lock_disabled(i);
 	}
+
+	/* Disable the access-blocking override. */
+	bl_mpc_hw_override_lock_disabled(BL_MPC_BLOCKING_OVERRIDE_INDEX);
 
 	bl_mpc_hw_data_sync();
 	bl_mpc_hw_instruction_sync();
