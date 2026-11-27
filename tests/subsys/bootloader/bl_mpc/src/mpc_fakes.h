@@ -26,6 +26,8 @@ const struct fake_mpc_override *fake_mpc_override_get(uint8_t index);
 
 void fake_mpc_set_match_failure(uint8_t index);
 
+void fake_mpc_set_config_readback_failure(uint8_t index);
+
 uint32_t fake_mpc_write_count_get(void);
 
 uint32_t fake_mpc_disable_count_get(void);

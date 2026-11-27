@@ -16,6 +16,7 @@
 
 static struct fake_mpc_override overrides[FAKE_OVERRIDE_COUNT];
 static uint8_t match_failure_index;
+static uint8_t config_readback_failure_index;
 
 DEFINE_FFF_GLOBALS;
 
@@ -30,6 +31,11 @@ static void override_config_get(uint8_t index, bool *enabled, bool *locked)
 {
 	*enabled = overrides[index].enabled;
 	*locked = overrides[index].locked;
+
+	/* Inject the failure only after the override has been configured. */
+	if (index == config_readback_failure_index && overrides[index].locked) {
+		*locked = false;
+	}
 }
 
 static bool override_matches(uint8_t index, const struct bl_mpc_region *region)
@@ -61,6 +67,7 @@ void fake_mpc_reset(void)
 {
 	memset(overrides, 0, sizeof(overrides));
 	match_failure_index = NO_MATCH_FAILURE;
+	config_readback_failure_index = NO_MATCH_FAILURE;
 
 	RESET_FAKE(bl_mpc_hw_override_config_get);
 	RESET_FAKE(bl_mpc_hw_override_matches);
@@ -89,6 +96,11 @@ const struct fake_mpc_override *fake_mpc_override_get(uint8_t index)
 void fake_mpc_set_match_failure(uint8_t index)
 {
 	match_failure_index = index;
+}
+
+void fake_mpc_set_config_readback_failure(uint8_t index)
+{
+	config_readback_failure_index = index;
 }
 
 uint32_t fake_mpc_write_count_get(void)

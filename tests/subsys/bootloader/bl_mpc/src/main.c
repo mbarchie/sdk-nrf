@@ -34,14 +34,28 @@ static void before(void *fixture)
 	fake_mpc_reset();
 }
 
-ZTEST(bl_mpc, test_invalid_input)
+static void assert_mpc_unmodified(void)
 {
-	struct bl_mpc_region invalid = regions[0];
+	zassert_equal(fake_mpc_write_count_get(), 0U);
+	zassert_equal(fake_mpc_disable_count_get(), 0U);
+}
 
-	/* NULL pointer or region count. */
+ZTEST(bl_mpc, test_invalid_region_list)
+{
 	zassert_equal(bl_mpc_protect_and_lock(NULL, 1U), -EINVAL);
 	zassert_equal(bl_mpc_protect_and_lock(regions, 0U), -EINVAL);
+	assert_mpc_unmodified();
+}
+
+ZTEST(bl_mpc, test_too_many_regions)
+{
 	zassert_equal(bl_mpc_protect_and_lock(regions, BL_MPC_REGION_COUNT_MAX + 1U), -ENOSPC);
+	assert_mpc_unmodified();
+}
+
+ZTEST(bl_mpc, test_misaligned_region)
+{
+	struct bl_mpc_region invalid = regions[0];
 
 	/* Misaligned start address. */
 	invalid.start++;
@@ -51,9 +65,14 @@ ZTEST(bl_mpc, test_invalid_input)
 	invalid = regions[0];
 	invalid.end++;
 	zassert_equal(bl_mpc_protect_and_lock(&invalid, 1U), -EINVAL);
+	assert_mpc_unmodified();
+}
+
+ZTEST(bl_mpc, test_invalid_region_range)
+{
+	struct bl_mpc_region invalid = regions[0];
 
 	/* End address same as start address. */
-	invalid = regions[0];
 	invalid.end = invalid.start;
 	zassert_equal(bl_mpc_protect_and_lock(&invalid, 1U), -EINVAL);
 
@@ -61,20 +80,25 @@ ZTEST(bl_mpc, test_invalid_input)
 	invalid = regions[0];
 	invalid.end = invalid.start - BL_MPC_GRANULARITY_BYTES;
 	zassert_equal(bl_mpc_protect_and_lock(&invalid, 1U), -EINVAL);
-
-	/* Invalid permission bits. */
-	invalid = regions[0];
-	invalid.permissions = BL_MPC_PERM_ALL | (1U << 3);
-	zassert_equal(bl_mpc_protect_and_lock(&invalid, 1U), -EINVAL);
-	zassert_equal(fake_mpc_write_count_get(), 0U);
-	zassert_equal(fake_mpc_disable_count_get(), 0U);
+	assert_mpc_unmodified();
 }
 
-ZTEST(bl_mpc, test_program_and_reject_repeat)
+ZTEST(bl_mpc, test_invalid_permissions)
+{
+	struct bl_mpc_region invalid = regions[0];
+
+	/* Invalid permission bits. */
+	invalid.permissions = BL_MPC_PERM_ALL | (1U << 3);
+	zassert_equal(bl_mpc_protect_and_lock(&invalid, 1U), -EINVAL);
+	assert_mpc_unmodified();
+}
+
+ZTEST(bl_mpc, test_program_and_lock)
 {
 	zassert_ok(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)));
 	zassert_equal(fake_mpc_write_count_get(), ARRAY_SIZE(regions));
 
+	/* Requested overrides must be enabled, locked, and match their regions. */
 	for (uint8_t i = 0U; i < ARRAY_SIZE(regions); i++) {
 		const struct fake_mpc_override *state = fake_mpc_override_get(i);
 
@@ -83,6 +107,7 @@ ZTEST(bl_mpc, test_program_and_reject_repeat)
 		zassert_mem_equal(&state->region, &regions[i], sizeof(regions[i]));
 	}
 
+	/* Unassigned general overrides must be disabled and locked. */
 	for (uint8_t i = ARRAY_SIZE(regions); i < BL_MPC_REGION_COUNT_MAX; i++) {
 		const struct fake_mpc_override *state = fake_mpc_override_get(i);
 
@@ -90,63 +115,84 @@ ZTEST(bl_mpc, test_program_and_reject_repeat)
 		zassert_true(state->locked);
 	}
 
+	/* The access-blocking override must also be disabled and locked. */
 	const struct fake_mpc_override *blocking = fake_mpc_override_get(BL_MPC_REGION_COUNT_MAX);
 
 	zassert_false(blocking->enabled);
 	zassert_true(blocking->locked);
+}
+
+ZTEST(bl_mpc, test_reject_repeat)
+{
+	zassert_ok(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)));
 
 	uint32_t write_count = fake_mpc_write_count_get();
 	uint32_t disable_count = fake_mpc_disable_count_get();
 
+	/* A repeated call must be rejected without modifying MPC again. */
 	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EACCES);
 	zassert_equal(fake_mpc_write_count_get(), write_count);
 	zassert_equal(fake_mpc_disable_count_get(), disable_count);
 }
 
-ZTEST(bl_mpc, test_previous_configuration)
+ZTEST(bl_mpc, test_locked_disabled_override)
 {
-	struct fake_mpc_override state = {
-		.region = regions[0],
-		.enabled = true,
-	};
-
-	fake_mpc_override_set(0U, &state);
-	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EACCES);
-
-	fake_mpc_reset();
-	state = (struct fake_mpc_override){
-		.region = regions[0],
-		.enabled = false,
+	const struct fake_mpc_override state = {
 		.locked = true,
 	};
 
+	/* A locked override must be rejected even when it is disabled. */
 	fake_mpc_override_set(0U, &state);
-	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EACCES);
-
-	fake_mpc_reset();
-	state.enabled = true;
-	fake_mpc_override_set(0U, &state);
-	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EACCES);
-
-	fake_mpc_reset();
-	state.enabled = true;
-	state.region.permissions = BL_MPC_PERM_RW;
-	fake_mpc_override_set(0U, &state);
-	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EACCES);
-
-	fake_mpc_reset();
-	state.region = regions[0];
-	fake_mpc_override_set(ARRAY_SIZE(regions), &state);
 	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EACCES);
 	zassert_equal(fake_mpc_write_count_get(), 0U);
 	zassert_equal(fake_mpc_disable_count_get(), 0U);
 }
 
-ZTEST(bl_mpc, test_readback_failure)
+ZTEST(bl_mpc, test_enabled_override_in_each_index)
 {
+	const struct fake_mpc_override state = {
+		.enabled = true,
+	};
+
+	/* Check all general overrides and the access-blocking override. */
+	for (uint8_t i = 0U; i <= BL_MPC_REGION_COUNT_MAX; i++) {
+		fake_mpc_reset();
+		fake_mpc_override_set(i, &state);
+
+		/* A conflict must be rejected before MPC is modified. */
+		zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EACCES,
+			      "override %u was not rejected", i);
+		zassert_equal(fake_mpc_write_count_get(), 0U, "override %u was written", i);
+		zassert_equal(fake_mpc_disable_count_get(), 0U, "override %u was disabled", i);
+	}
+}
+
+ZTEST(bl_mpc, test_assigned_override_readback_failure)
+{
+	/* A readback failure for a requested override. */
 	fake_mpc_set_match_failure(0U);
+
+	/* A readback mismatch is reported after MPC has been configured. */
 	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EIO);
+
+	/* Retrying is rejected because the overrides are already locked. */
 	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EACCES);
+}
+
+ZTEST(bl_mpc, test_unassigned_override_readback_failure)
+{
+	/* A readback failure for an unrequested override. */
+	fake_mpc_set_config_readback_failure(ARRAY_SIZE(regions));
+
+	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EIO);
+}
+
+ZTEST(bl_mpc, test_blocking_override_readback_failure)
+{
+	/* A readback failure for the access-blocking override. */
+	fake_mpc_set_config_readback_failure(BL_MPC_REGION_COUNT_MAX);
+
+	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EIO);
 }
 
 ZTEST_SUITE(bl_mpc, NULL, NULL, before, NULL, NULL);
