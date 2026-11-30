@@ -64,7 +64,27 @@ static bool override_is_locked_disabled(uint8_t index)
 	return locked && !enabled;
 }
 
-/** @brief Check whether any software-configurable override is enabled or locked. */
+/**
+ * @brief Check whether the access-blocking override is locked enabled and grants no access.
+ *
+ * Memory-reduced SoC variants may configure it this way before the CPU starts.
+ */
+static bool blocking_override_is_preset(void)
+{
+	bool enabled;
+	bool locked;
+
+	bl_mpc_hw_override_config_get(BL_MPC_BLOCKING_OVERRIDE_INDEX, &enabled, &locked);
+
+	return enabled && locked &&
+	       !bl_mpc_hw_override_grants_access(BL_MPC_BLOCKING_OVERRIDE_INDEX);
+}
+
+/**
+ * @brief Check whether any software-configurable override is enabled or locked.
+ *
+ * A preset access-blocking override is not treated as configured.
+ */
 static bool any_override_configured(void)
 {
 	for (uint8_t i = 0U; i < BL_MPC_REGION_COUNT_MAX; i++) {
@@ -73,14 +93,16 @@ static bool any_override_configured(void)
 		}
 	}
 
-	return override_is_configured(BL_MPC_BLOCKING_OVERRIDE_INDEX);
+	return override_is_configured(BL_MPC_BLOCKING_OVERRIDE_INDEX) &&
+	       !blocking_override_is_preset();
 }
 
 /**
  * @brief Verify that all software-configurable overrides match the target state.
  *
  * Assigned overrides must be enabled, locked, and match their requested regions.
- * Unassigned and access-blocking overrides must be locked disabled.
+ * Unassigned overrides must be locked disabled. The access-blocking override must
+ * be locked disabled or preset.
  */
 static int verify_target_state(const struct bl_mpc_region *regions, uint8_t region_count)
 {
@@ -100,7 +122,8 @@ static int verify_target_state(const struct bl_mpc_region *regions, uint8_t regi
 		}
 	}
 
-	if (!override_is_locked_disabled(BL_MPC_BLOCKING_OVERRIDE_INDEX)) {
+	if (!override_is_locked_disabled(BL_MPC_BLOCKING_OVERRIDE_INDEX) &&
+	    !blocking_override_is_preset()) {
 		return -EIO;
 	}
 
@@ -133,8 +156,10 @@ int bl_mpc_protect_and_lock(const struct bl_mpc_region *regions, size_t region_c
 		bl_mpc_hw_override_lock_disabled(i);
 	}
 
-	/* Disable the access-blocking override. */
-	bl_mpc_hw_override_lock_disabled(BL_MPC_BLOCKING_OVERRIDE_INDEX);
+	/* Disable the access-blocking override unless it is preset. */
+	if (!blocking_override_is_preset()) {
+		bl_mpc_hw_override_lock_disabled(BL_MPC_BLOCKING_OVERRIDE_INDEX);
+	}
 
 	bl_mpc_hw_data_sync();
 	bl_mpc_hw_instruction_sync();

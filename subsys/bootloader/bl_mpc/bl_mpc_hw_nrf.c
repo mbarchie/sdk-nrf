@@ -8,9 +8,10 @@
 
 #include "bl_mpc_hw.h"
 
-#define HW_PERMMASK_ALL                                                                            \
-	(NRF_MPC_PERM_READ_MASK | NRF_MPC_PERM_WRITE_MASK | NRF_MPC_PERM_EXECUTE_MASK |            \
-	 NRF_MPC_PERM_SECURE_MASK)
+#define HW_PERM_ACCESS_MASK                                                                        \
+	(NRF_MPC_PERM_READ_MASK | NRF_MPC_PERM_WRITE_MASK | NRF_MPC_PERM_EXECUTE_MASK)
+
+#define HW_PERMMASK_ALL (HW_PERM_ACCESS_MASK | NRF_MPC_PERM_SECURE_MASK)
 
 #define MPC_INSTANCE (NRF_MPC00)
 
@@ -54,6 +55,12 @@ bool bl_mpc_hw_override_matches(uint8_t index, const struct bl_mpc_region *regio
 #endif
 
 	return matches;
+}
+
+bool bl_mpc_hw_override_grants_access(uint8_t index)
+{
+	return (nrf_mpc_override_perm_get(MPC_INSTANCE, index) &
+		nrf_mpc_override_permmask_get(MPC_INSTANCE, index) & HW_PERM_ACCESS_MASK) != 0U;
 }
 
 void bl_mpc_hw_override_write(uint8_t index, const struct bl_mpc_region *region)

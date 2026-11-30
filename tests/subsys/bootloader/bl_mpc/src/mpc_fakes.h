@@ -16,6 +16,7 @@ struct fake_mpc_override {
 	struct bl_mpc_region region;
 	bool enabled;
 	bool locked;
+	bool grants_access;
 };
 
 void fake_mpc_reset(void);

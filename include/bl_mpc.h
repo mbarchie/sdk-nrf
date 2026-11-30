@@ -110,11 +110,15 @@ struct bl_mpc_region {
  * All unassigned general-purpose overrides and the access-blocking override are
  * locked disabled.
  *
+ * Memory-reduced SoC variants may enable and lock the access-blocking override
+ * before the CPU starts. Such an override is left unchanged if it grants no READ,
+ * WRITE or EXECUTE access, because it cannot add access rights to any region.
+ *
  * Each region is programmed with PERM.SECATTR = Secure, PERMMASK covering READ,
  * WRITE, EXECUTE and SECATTR, and no OWNERID filtering.
  *
- * The function validates its input before modifying MPC00. If any override is
- * already enabled or locked, the function returns -EACCES without modifying
+ * The function validates its input before modifying MPC00. If any other override
+ * is already enabled or locked, the function returns -EACCES without modifying
  * MPC00. A failure while programming or verifying the hardware may leave MPC00
  * partially configured.
  *
@@ -147,7 +151,8 @@ struct bl_mpc_region {
  *                  locked and verified.
  * @retval -EINVAL  Invalid input. MPC00 is not modified.
  * @retval -ENOSPC  @p region_count exceeds BL_MPC_REGION_COUNT_MAX. MPC00 is not modified.
- * @retval -EACCES  An override was already enabled or locked. MPC00 is not modified.
+ * @retval -EACCES  An override was already enabled or locked, other than an
+ *                  access-blocking override that grants no access. MPC00 is not modified.
  * @retval -EIO     Read-back mismatch after writing. MPC00 might be partially configured.
  */
 int bl_mpc_protect_and_lock(const struct bl_mpc_region *regions, size_t region_count);

@@ -22,6 +22,7 @@ DEFINE_FFF_GLOBALS;
 
 FAKE_VOID_FUNC3(bl_mpc_hw_override_config_get, uint8_t, bool *, bool *);
 FAKE_VALUE_FUNC2(bool, bl_mpc_hw_override_matches, uint8_t, const struct bl_mpc_region *);
+FAKE_VALUE_FUNC1(bool, bl_mpc_hw_override_grants_access, uint8_t);
 FAKE_VOID_FUNC2(bl_mpc_hw_override_write, uint8_t, const struct bl_mpc_region *);
 FAKE_VOID_FUNC1(bl_mpc_hw_override_lock_disabled, uint8_t);
 FAKE_VOID_FUNC(bl_mpc_hw_data_sync);
@@ -50,6 +51,11 @@ static bool override_matches(uint8_t index, const struct bl_mpc_region *region)
 	       actual->permissions == region->permissions;
 }
 
+static bool override_grants_access(uint8_t index)
+{
+	return overrides[index].grants_access;
+}
+
 static void override_write(uint8_t index, const struct bl_mpc_region *region)
 {
 	overrides[index].region = *region;
@@ -71,6 +77,7 @@ void fake_mpc_reset(void)
 
 	RESET_FAKE(bl_mpc_hw_override_config_get);
 	RESET_FAKE(bl_mpc_hw_override_matches);
+	RESET_FAKE(bl_mpc_hw_override_grants_access);
 	RESET_FAKE(bl_mpc_hw_override_write);
 	RESET_FAKE(bl_mpc_hw_override_lock_disabled);
 	RESET_FAKE(bl_mpc_hw_data_sync);
@@ -79,6 +86,7 @@ void fake_mpc_reset(void)
 
 	bl_mpc_hw_override_config_get_fake.custom_fake = override_config_get;
 	bl_mpc_hw_override_matches_fake.custom_fake = override_matches;
+	bl_mpc_hw_override_grants_access_fake.custom_fake = override_grants_access;
 	bl_mpc_hw_override_write_fake.custom_fake = override_write;
 	bl_mpc_hw_override_lock_disabled_fake.custom_fake = override_lock_disabled;
 }
