@@ -11,6 +11,19 @@ tests:
       - unittest
       - ci_tests_subsys_bootloader
 
+  bootloader.bl_mpc.unit.nrf54l15:
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_TEST_BL_MPC_FAKE=y
+      - CONFIG_TEST_BL_MPC_HOST_SOC="NRF54L15_XXAA"
+    tags:
+      - bl_mpc
+      - unittest
+      - ci_tests_subsys_bootloader
+
   bootloader.bl_mpc.hw_regs:
     platform_allow:
       - native_sim/native/64
@@ -25,8 +38,10 @@ tests:
 
   bootloader.bl_mpc.hardware:
     platform_allow:
+      - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
     integration_platforms:
+      - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
     extra_configs:
       - CONFIG_ZTEST_FATAL_HOOK=y
@@ -37,8 +52,10 @@ tests:
 
   bootloader.bl_mpc.hardware_locked_conflict:
     platform_allow:
+      - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
     integration_platforms:
+      - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
     extra_configs:
       - CONFIG_TEST_BL_MPC_LOCKED_CONFLICT=y
@@ -48,8 +65,10 @@ tests:
 
   bootloader.bl_mpc.hardware_preset_blocking:
     platform_allow:
+      - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
     integration_platforms:
+      - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
     extra_configs:
       - CONFIG_TEST_BL_MPC_PRESET_BLOCKING=y
