@@ -201,39 +201,85 @@ ZTEST_SUITE(bl_mpc, NULL, NULL, before, NULL, NULL);
 
 #include <hal/nrf_mpc.h>
 
+#define HW_PERM_ALL                                                                                \
+	(NRF_MPC_PERM_READ_MASK | NRF_MPC_PERM_WRITE_MASK | NRF_MPC_PERM_EXECUTE_MASK |            \
+	 NRF_MPC_PERM_SECURE_MASK)
+
+static uint8_t conflict_page[BL_MPC_GRANULARITY_BYTES] __aligned(BL_MPC_GRANULARITY_BYTES);
+
 ZTEST(bl_mpc, test_locked_conflict)
 {
-	static const struct bl_mpc_region requested = {
-		.start = 0x20000000U,
-		.end = 0x20001000U,
+	const struct bl_mpc_region requested = {
+		.start = (uint32_t)(uintptr_t)conflict_page,
+		.end = (uint32_t)(uintptr_t)(conflict_page + sizeof(conflict_page)),
 		.permissions = BL_MPC_PERM_RW,
 	};
-	nrf_mpc_override_config_t config = {
+	const nrf_mpc_override_config_t config = {
 		.lock = true,
 		.enable = true,
 	};
+	nrf_mpc_override_config_t unassigned;
 
+	/* Overlapping overrides only add access rights, so a Secure RWX override is harmless. */
 	nrf_mpc_override_startaddr_set(NRF_MPC00, 0U, requested.start);
 	nrf_mpc_override_endaddr_set(NRF_MPC00, 0U, requested.end);
-	nrf_mpc_override_perm_set(NRF_MPC00, 0U, NRF_MPC_PERM_READ_MASK);
+	nrf_mpc_override_perm_set(NRF_MPC00, 0U, HW_PERM_ALL);
+	nrf_mpc_override_permmask_set(NRF_MPC00, 0U, HW_PERM_ALL);
 	nrf_mpc_override_config_set(NRF_MPC00, 0U, &config);
 
 	zassert_equal(bl_mpc_protect_and_lock(&requested, 1U), -EACCES);
+
+	/* The rejected call must not have modified MPC00. */
+	zassert_equal(nrf_mpc_override_startaddr_get(NRF_MPC00, 0U), requested.start);
+	zassert_equal(nrf_mpc_override_endaddr_get(NRF_MPC00, 0U), requested.end);
+	zassert_equal(nrf_mpc_override_perm_get(NRF_MPC00, 0U), HW_PERM_ALL);
+
+	unassigned = nrf_mpc_override_config_get(NRF_MPC00, 1U);
+	zassert_false(unassigned.enable);
+	zassert_false(unassigned.lock);
 }
 
 ZTEST_SUITE(bl_mpc, NULL, NULL, NULL, NULL, NULL);
 
 #else
 
-static uint8_t protected_page[BL_MPC_GRANULARITY_BYTES] __aligned(BL_MPC_GRANULARITY_BYTES);
-static uint32_t expected_faults;
-static uint32_t actual_faults;
+#include <zephyr/ztest_error_hook.h>
+#include <hal/nrf_mpc.h>
 
-void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
+#define FAULT_THREAD_STACK_SIZE 1024
+
+static uint8_t protected_page[BL_MPC_GRANULARITY_BYTES] __aligned(BL_MPC_GRANULARITY_BYTES);
+static K_THREAD_STACK_DEFINE(fault_thread_stack, FAULT_THREAD_STACK_SIZE);
+static struct k_thread fault_thread;
+
+static volatile uint32_t fault_count;
+static volatile unsigned int fault_reason;
+static volatile bool fault_memaccerr;
+static volatile uint32_t fault_address;
+
+void ztest_post_fatal_error_hook(unsigned int reason, const struct arch_esf *esf)
 {
-	ARG_UNUSED(reason);
 	ARG_UNUSED(esf);
-	actual_faults++;
+
+	fault_count++;
+	fault_reason = reason;
+	fault_memaccerr = nrf_mpc_event_check(NRF_MPC00, NRF_MPC_EVENT_MEMACCERR);
+	fault_address = nrf_mpc_memaccerr_address_get(NRF_MPC00);
+}
+
+static void write_protected_page(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	volatile uint8_t *protected_byte = protected_page;
+
+	ztest_set_fault_valid(true);
+	*protected_byte = 1U;
+	/* A buffered write faults imprecisely and must be taken while the fault is still valid. */
+	__DSB();
+	ztest_set_fault_valid(false);
 }
 
 ZTEST(bl_mpc, test_protect_verify_and_fault)
@@ -243,15 +289,21 @@ ZTEST(bl_mpc, test_protect_verify_and_fault)
 		.end = (uint32_t)(uintptr_t)(protected_page + sizeof(protected_page)),
 		.permissions = BL_MPC_PERM_R,
 	};
-	volatile uint8_t *protected_byte = protected_page;
-
-	protected_page[0] = 0U;
 
 	zassert_ok(bl_mpc_protect_and_lock(&region, 1U));
+	nrf_mpc_event_clear(NRF_MPC00, NRF_MPC_EVENT_MEMACCERR);
 
-	expected_faults++;
-	*protected_byte = 1U;
-	zassert_equal(actual_faults, expected_faults);
+	/* The kernel aborts the faulting thread, so the write runs outside the test thread. */
+	k_thread_create(&fault_thread, fault_thread_stack,
+			K_THREAD_STACK_SIZEOF(fault_thread_stack), write_protected_page, NULL, NULL,
+			NULL, k_thread_priority_get(k_current_get()), 0, K_NO_WAIT);
+	zassert_ok(k_thread_join(&fault_thread, K_FOREVER));
+
+	zassert_equal(fault_count, 1U, "write to a read-only region did not fault");
+	zassert_equal(fault_reason, K_ERR_CPU_EXCEPTION);
+	zassert_true(fault_memaccerr, "MPC did not report the access error");
+	zassert_between_inclusive(fault_address, region.start, region.end - 1U);
+	zassert_equal(protected_page[0], 0U, "write reached the read-only region");
 }
 
 ZTEST_SUITE(bl_mpc, NULL, NULL, NULL, NULL, NULL);
