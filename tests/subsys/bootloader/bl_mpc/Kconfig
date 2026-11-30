@@ -14,3 +14,7 @@ config TEST_BL_MPC_FAKE
 config TEST_BL_MPC_LOCKED_CONFLICT
 	bool "Test a pre-locked conflicting override"
 	depends on !TEST_BL_MPC_FAKE
+
+config TEST_BL_MPC_PRESET_BLOCKING
+	bool "Test a preset access-blocking override"
+	depends on !TEST_BL_MPC_FAKE && !TEST_BL_MPC_LOCKED_CONFLICT

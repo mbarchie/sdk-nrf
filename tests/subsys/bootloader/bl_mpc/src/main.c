@@ -195,6 +195,51 @@ ZTEST(bl_mpc, test_blocking_override_readback_failure)
 	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EIO);
 }
 
+ZTEST(bl_mpc, test_preset_blocking_override)
+{
+	const struct fake_mpc_override preset = {
+		.enabled = true,
+		.locked = true,
+	};
+	const struct fake_mpc_override *blocking;
+
+	/* A preset access-blocking override that grants no access is left unchanged. */
+	fake_mpc_override_set(BL_MPC_REGION_COUNT_MAX, &preset);
+	zassert_ok(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)));
+	zassert_equal(fake_mpc_write_count_get(), ARRAY_SIZE(regions));
+	zassert_equal(fake_mpc_disable_count_get(), BL_MPC_REGION_COUNT_MAX - ARRAY_SIZE(regions));
+
+	blocking = fake_mpc_override_get(BL_MPC_REGION_COUNT_MAX);
+	zassert_true(blocking->enabled);
+	zassert_true(blocking->locked);
+}
+
+ZTEST(bl_mpc, test_preset_blocking_override_granting_access)
+{
+	const struct fake_mpc_override preset = {
+		.enabled = true,
+		.locked = true,
+		.grants_access = true,
+	};
+
+	/* A locked access-blocking override that grants access must be rejected. */
+	fake_mpc_override_set(BL_MPC_REGION_COUNT_MAX, &preset);
+	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EACCES);
+	assert_mpc_unmodified();
+}
+
+ZTEST(bl_mpc, test_locked_disabled_blocking_override)
+{
+	const struct fake_mpc_override state = {
+		.locked = true,
+	};
+
+	/* A locked disabled access-blocking override indicates a previous call. */
+	fake_mpc_override_set(BL_MPC_REGION_COUNT_MAX, &state);
+	zassert_equal(bl_mpc_protect_and_lock(regions, ARRAY_SIZE(regions)), -EACCES);
+	assert_mpc_unmodified();
+}
+
 ZTEST_SUITE(bl_mpc, NULL, NULL, before, NULL, NULL);
 
 #elif defined(CONFIG_TEST_BL_MPC_LOCKED_CONFLICT)
@@ -237,6 +282,51 @@ ZTEST(bl_mpc, test_locked_conflict)
 	unassigned = nrf_mpc_override_config_get(NRF_MPC00, 1U);
 	zassert_false(unassigned.enable);
 	zassert_false(unassigned.lock);
+}
+
+ZTEST_SUITE(bl_mpc, NULL, NULL, NULL, NULL, NULL);
+
+#elif defined(CONFIG_TEST_BL_MPC_PRESET_BLOCKING)
+
+#include <hal/nrf_mpc.h>
+
+#define BLOCKING_OVERRIDE_INDEX BL_MPC_REGION_COUNT_MAX
+#define HW_PERM_ALL                                                                                \
+	(NRF_MPC_PERM_READ_MASK | NRF_MPC_PERM_WRITE_MASK | NRF_MPC_PERM_EXECUTE_MASK |            \
+	 NRF_MPC_PERM_SECURE_MASK)
+
+static uint8_t preset_page[BL_MPC_GRANULARITY_BYTES] __aligned(BL_MPC_GRANULARITY_BYTES);
+static uint8_t requested_page[BL_MPC_GRANULARITY_BYTES] __aligned(BL_MPC_GRANULARITY_BYTES);
+
+ZTEST(bl_mpc, test_preset_blocking_override)
+{
+	const struct bl_mpc_region requested = {
+		.start = (uint32_t)(uintptr_t)requested_page,
+		.end = (uint32_t)(uintptr_t)(requested_page + sizeof(requested_page)),
+		.permissions = BL_MPC_PERM_RW,
+	};
+	const nrf_mpc_override_config_t config = {
+		.lock = true,
+		.enable = true,
+	};
+	nrf_mpc_override_config_t blocking;
+
+	/* PERM bits outside PERMMASK are not applied, so this override grants no access. */
+	nrf_mpc_override_startaddr_set(NRF_MPC00, BLOCKING_OVERRIDE_INDEX,
+				       (uint32_t)(uintptr_t)preset_page);
+	nrf_mpc_override_endaddr_set(NRF_MPC00, BLOCKING_OVERRIDE_INDEX,
+				     (uint32_t)(uintptr_t)(preset_page + sizeof(preset_page)));
+	nrf_mpc_override_perm_set(NRF_MPC00, BLOCKING_OVERRIDE_INDEX, HW_PERM_ALL);
+	nrf_mpc_override_permmask_set(NRF_MPC00, BLOCKING_OVERRIDE_INDEX, 0U);
+	nrf_mpc_override_config_set(NRF_MPC00, BLOCKING_OVERRIDE_INDEX, &config);
+
+	zassert_ok(bl_mpc_protect_and_lock(&requested, 1U));
+
+	blocking = nrf_mpc_override_config_get(NRF_MPC00, BLOCKING_OVERRIDE_INDEX);
+	zassert_true(blocking.enable);
+	zassert_true(blocking.lock);
+	zassert_equal(nrf_mpc_override_perm_get(NRF_MPC00, BLOCKING_OVERRIDE_INDEX), HW_PERM_ALL);
+	zassert_equal(nrf_mpc_override_permmask_get(NRF_MPC00, BLOCKING_OVERRIDE_INDEX), 0U);
 }
 
 ZTEST_SUITE(bl_mpc, NULL, NULL, NULL, NULL, NULL);
