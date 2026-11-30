@@ -11,10 +11,19 @@ source "Kconfig.zephyr"
 config TEST_BL_MPC_FAKE
 	bool "Use fake MPC backend"
 
+config TEST_BL_MPC_HW_REGS
+	bool "Test the nRF MPC backend against fake MPC registers"
+	depends on !TEST_BL_MPC_FAKE
+
+config TEST_BL_MPC_HOST_SOC
+	string "SoC whose MPC00 override layout host builds use"
+	default "NRF54LM20B_XXAA"
+	depends on TEST_BL_MPC_FAKE || TEST_BL_MPC_HW_REGS
+
 config TEST_BL_MPC_LOCKED_CONFLICT
 	bool "Test a pre-locked conflicting override"
-	depends on !TEST_BL_MPC_FAKE
+	depends on !TEST_BL_MPC_FAKE && !TEST_BL_MPC_HW_REGS
 
 config TEST_BL_MPC_PRESET_BLOCKING
 	bool "Test a preset access-blocking override"
-	depends on !TEST_BL_MPC_FAKE && !TEST_BL_MPC_LOCKED_CONFLICT
+	depends on !TEST_BL_MPC_FAKE && !TEST_BL_MPC_HW_REGS && !TEST_BL_MPC_LOCKED_CONFLICT

@@ -11,6 +11,18 @@ tests:
       - unittest
       - ci_tests_subsys_bootloader
 
+  bootloader.bl_mpc.hw_regs:
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_TEST_BL_MPC_HW_REGS=y
+    tags:
+      - bl_mpc
+      - unittest
+      - ci_tests_subsys_bootloader
+
   bootloader.bl_mpc.hardware:
     platform_allow:
       - nrf54lm20dk/nrf54lm20b/cpuapp
