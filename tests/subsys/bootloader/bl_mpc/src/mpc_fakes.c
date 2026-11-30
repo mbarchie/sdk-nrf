@@ -7,16 +7,18 @@
 #include <string.h>
 
 #include <zephyr/fff.h>
+#include <zephyr/ztest.h>
 
 #include "bl_mpc_hw.h"
 #include "mpc_fakes.h"
 
 #define FAKE_OVERRIDE_COUNT (BL_MPC_REGION_COUNT_MAX + 1U)
-#define NO_MATCH_FAILURE    UINT8_MAX
+#define NO_FAILURE_INDEX    UINT8_MAX
 
 static struct fake_mpc_override overrides[FAKE_OVERRIDE_COUNT];
 static uint8_t match_failure_index;
-static uint8_t config_readback_failure_index;
+static uint8_t lock_readback_failure_index;
+static uint8_t enable_readback_failure_index;
 
 DEFINE_FFF_GLOBALS;
 
@@ -28,20 +30,35 @@ FAKE_VOID_FUNC1(bl_mpc_hw_override_lock_disabled, uint8_t);
 FAKE_VOID_FUNC(bl_mpc_hw_data_sync);
 FAKE_VOID_FUNC(bl_mpc_hw_instruction_sync);
 
+static struct fake_mpc_override *override_at(uint8_t index)
+{
+	zassert_true(index < FAKE_OVERRIDE_COUNT, "override index %u out of range", index);
+
+	return &overrides[index];
+}
+
 static void override_config_get(uint8_t index, bool *enabled, bool *locked)
 {
-	*enabled = overrides[index].enabled;
-	*locked = overrides[index].locked;
+	const struct fake_mpc_override *state = override_at(index);
 
-	/* Inject the failure only after the override has been configured. */
-	if (index == config_readback_failure_index && overrides[index].locked) {
-		*locked = false;
+	*enabled = state->enabled;
+	*locked = state->locked;
+
+	/* Inject failures only after the override has been configured. */
+	if (state->locked) {
+		if (index == lock_readback_failure_index) {
+			*locked = false;
+		}
+
+		if (index == enable_readback_failure_index) {
+			*enabled = !state->enabled;
+		}
 	}
 }
 
 static bool override_matches(uint8_t index, const struct bl_mpc_region *region)
 {
-	const struct bl_mpc_region *actual = &overrides[index].region;
+	const struct bl_mpc_region *actual = &override_at(index)->region;
 
 	if (index == match_failure_index) {
 		return false;
@@ -53,27 +70,32 @@ static bool override_matches(uint8_t index, const struct bl_mpc_region *region)
 
 static bool override_grants_access(uint8_t index)
 {
-	return overrides[index].grants_access;
+	return override_at(index)->grants_access;
 }
 
 static void override_write(uint8_t index, const struct bl_mpc_region *region)
 {
-	overrides[index].region = *region;
-	overrides[index].enabled = true;
-	overrides[index].locked = true;
+	struct fake_mpc_override *state = override_at(index);
+
+	state->region = *region;
+	state->enabled = true;
+	state->locked = true;
 }
 
 static void override_lock_disabled(uint8_t index)
 {
-	overrides[index].enabled = false;
-	overrides[index].locked = true;
+	struct fake_mpc_override *state = override_at(index);
+
+	state->enabled = false;
+	state->locked = true;
 }
 
 void fake_mpc_reset(void)
 {
 	memset(overrides, 0, sizeof(overrides));
-	match_failure_index = NO_MATCH_FAILURE;
-	config_readback_failure_index = NO_MATCH_FAILURE;
+	match_failure_index = NO_FAILURE_INDEX;
+	lock_readback_failure_index = NO_FAILURE_INDEX;
+	enable_readback_failure_index = NO_FAILURE_INDEX;
 
 	RESET_FAKE(bl_mpc_hw_override_config_get);
 	RESET_FAKE(bl_mpc_hw_override_matches);
@@ -93,12 +115,12 @@ void fake_mpc_reset(void)
 
 void fake_mpc_override_set(uint8_t index, const struct fake_mpc_override *state)
 {
-	overrides[index] = *state;
+	*override_at(index) = *state;
 }
 
 const struct fake_mpc_override *fake_mpc_override_get(uint8_t index)
 {
-	return &overrides[index];
+	return override_at(index);
 }
 
 void fake_mpc_set_match_failure(uint8_t index)
@@ -106,9 +128,14 @@ void fake_mpc_set_match_failure(uint8_t index)
 	match_failure_index = index;
 }
 
-void fake_mpc_set_config_readback_failure(uint8_t index)
+void fake_mpc_set_lock_readback_failure(uint8_t index)
 {
-	config_readback_failure_index = index;
+	lock_readback_failure_index = index;
+}
+
+void fake_mpc_set_enable_readback_failure(uint8_t index)
+{
+	enable_readback_failure_index = index;
 }
 
 uint32_t fake_mpc_write_count_get(void)
