@@ -87,6 +87,14 @@ To use this option you must disable :kconfig:option:`CONFIG_FPROTECT` on the MCU
 
 If MCUboot is used without NSIB and fits within a single RRAMC region, the default layout can rely on FPROTECT alone for overwrite protection, as described in :ref:`ug_nrf54l_dfu_config`.
 
+To make the UICR read-only for later stages with the :term:`Memory Privilege Controller (MPC)`, enable the :ref:`experimental <software_maturity>` :kconfig:option:`CONFIG_NCS_MCUBOOT_MPC_LOCK_UICR` Kconfig option on the MCUboot image.
+Before hand-off, MCUboot configures MPC00 override 0 so that the UICR is read-only and Secure.
+It also locks all other software-configurable overrides as disabled, because overlapping overrides combine their permissions.
+The configuration stays locked until the next reset, so the application cannot write to the UICR, including the OTP area.
+If MCUboot cannot lock the overrides, it does not boot the image.
+The option is available on the nRF54L05, nRF54L10, nRF54L15, nRF54LM20A, nRF54LM20B, nRF54LV10A, and nRF54LC10A SoCs.
+The option is not available for non-secure (``/ns``) board targets, because TF-M configures the MPC itself and keeps the UICR inaccessible to the non-secure application.
+
 .. _ug_bootloader_nrf54l_memory_protection_application:
 .. rst-class:: numbered-step
 
@@ -100,6 +108,7 @@ In a typical secure configuration that uses these features, the application cann
 * Modify immutable bootloader memory
 * Execute instructions from those addresses
 * Read bootloader contents where self-RWX disabling is enabled
+* Write to the UICR where the MCUboot UICR lock is enabled
 
 That is the intended mitigation for code-reuse and tampering attacks that target bootloader memory once application code is executing.
 
@@ -139,6 +148,9 @@ Summary
    * - End of MCUboot
      - :kconfig:option:`CONFIG_NCS_MCUBOOT_DISABLE_SELF_RWX`
      - Removes read, write, and execute access to MCUboot program memory for later stages.
+   * - End of MCUboot
+     - :kconfig:option:`CONFIG_NCS_MCUBOOT_MPC_LOCK_UICR`
+     - Makes the UICR read-only for later stages with a locked MPC00 override.
    * - Large standalone MCUboot on nRF54L15
      - :kconfig:option:`CONFIG_FPROTECT_ALLOW_COMBINED_REGIONS`
      - Extends hardware locking across two RRAMC regions when RWX-disable cannot cover the image alone.

@@ -518,7 +518,8 @@ The code for integrating MCUboot into |NCS| is located in the :file:`ncs/nrf/mod
 
 The following list summarizes both the main changes inherited from upstream MCUboot and the main changes applied to the |NCS| specific additions:
 
-|no_changes_yet_note|
+* Added the experimental :kconfig:option:`CONFIG_NCS_MCUBOOT_MPC_LOCK_UICR` Kconfig option to make the UICR read-only with MPC00 before MCUboot boots the application.
+  The option is available on the nRF54L Series SoCs that have MPC00, but not for non-secure (``/ns``) board targets.
 
 Zephyr
 ======
